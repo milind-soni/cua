@@ -751,14 +751,23 @@ def get_dock_items():
 class MacOSAccessibilityHandler(BaseAccessibilityHandler):
     """Handler for macOS accessibility features and UI element inspection."""
 
-    def get_desktop_state(self):
+    def get_desktop_state(self, frontmost_only: bool = False, max_depth: Optional[int] = None):
         """Get the current state of the desktop including windows, apps, menubar, and dock.
+
+        Args:
+            frontmost_only: Only build AX trees for the frontmost application
+            max_depth: Maximum AX tree depth to serialize (None = unlimited)
 
         Returns:
             Dictionary containing applications, windows, menubar_items, and dock_items
         """
         windows = [w for w in get_all_windows_zorder() if w.get("is_on_screen")]
         running_apps = self.get_running_apps()
+        if frontmost_only:
+            front = NSWorkspace.sharedWorkspace().frontmostApplication()
+            front_pid = front.processIdentifier() if front else None
+            running_apps = [a for a in running_apps if a.processIdentifier() == front_pid]
+            windows = [w for w in windows if w.get("pid") == front_pid]
         applications = []
         pid_to_window_ids = {}
         # Build a mapping: pid -> list of AX window trees
@@ -774,7 +783,7 @@ class MacOSAccessibilityHandler(BaseAccessibilityHandler):
                 if err == kAXErrorSuccess and app_windows:
                     for ax_win in app_windows:
                         try:
-                            trees.append(UIElement(ax_win).to_dict())
+                            trees.append(UIElement(ax_win, max_depth=max_depth).to_dict())
                         except Exception as e:
                             trees.append({"error": str(e)})
                 pid_to_ax_trees[pid] = trees
@@ -923,14 +932,22 @@ class MacOSAccessibilityHandler(BaseAccessibilityHandler):
 
         return result
 
-    async def get_accessibility_tree(self) -> Dict[str, Any]:
+    async def get_accessibility_tree(
+        self, frontmost_only: bool = False, max_depth: Optional[int] = None
+    ) -> Dict[str, Any]:
         """Get the complete accessibility tree for the current desktop state.
+
+        Args:
+            frontmost_only: Only serialize AX trees for the frontmost application
+            max_depth: Maximum AX tree depth to serialize (None = unlimited)
 
         Returns:
             Dictionary containing success status and desktop state information
         """
         try:
-            desktop_state = self.get_desktop_state()
+            desktop_state = self.get_desktop_state(
+                frontmost_only=frontmost_only, max_depth=max_depth
+            )
             return {"success": True, **desktop_state}
 
         except Exception as e:
