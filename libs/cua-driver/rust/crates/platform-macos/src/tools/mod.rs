@@ -103,7 +103,16 @@ pub(crate) async fn finish_window_observation(
     snapshot: crate::window_change_detector::Snapshot,
     args: &serde_json::Value,
 ) -> crate::window_change_detector::Changes {
-    if args
+    // Public per-call opt-out: deterministic replay callers (axstream) know
+    // what the next action expects and don't need the up-to-1s post-action
+    // window-change poll. Distinct from the transport-reserved underscore
+    // flag, which public callers cannot send (sanitize_reserved_args).
+    let observe = args
+        .get("observe_window_changes")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    if !observe
+        || args
         .get("_skip_window_change_detection")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
